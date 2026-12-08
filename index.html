@@ -85,6 +85,7 @@ a{color:var(--mut)}
 .live-th{width:38px;height:38px;border-radius:10px;object-fit:cover;display:block}.pc{text-align:center;font-size:.7rem;color:var(--mut)}.ab{color:var(--bad);font-weight:800;text-align:center}.pr{color:var(--ok);font-weight:800}.stats b{display:block;font-size:1.4rem;color:#fff}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 </head>
 <body>
 <div class="bg"><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -92,11 +93,10 @@ a{color:var(--mut)}
 <div class="appbar"><div class="logo">🎓</div><div><h1>BCA Attendance</h1><div class="tag">Smile, you're on camera 📸</div></div><div class="pill">● LIVE</div></div>
 <div class="card" style="text-align:center"><div class="tag">India Standard Time</div><div class="clock" id="clock"></div></div>
 <div class="stats"><div><b>5</b>Hours / day</div><div><b>12</b>Students</div><div><b>3</b>Staff</div></div>
-<div class="sec">Our Staff</div>
-<div class="staff" id="staff"></div>
+<div class="staff" id="staff" style="display:none"></div>
 <div class="sec">Student check-in</div>
 <div class="card" id="login">
-<h2>Student: mark your attendance</h2>
+<h2>Student / Staff: enter your ID</h2>
 <input id="roll" placeholder="ID number (e.g. 24CA104)" autocomplete="off" autocapitalize="characters">
 <button id="go">Login</button>
 <button id="clearbtn" class="g">Clear</button>
@@ -112,7 +112,7 @@ a{color:var(--mut)}
 <button id="snap">Capture photo &amp; mark attendance</button>
 <button id="cancel" class="g">Cancel</button>
 </div>
-<button id="mk">Mark attendance with live photo</button>
+<button id="mk" hidden>Try camera again</button>
 <button id="resetbtn" class="g">Reset (logout)</button>
 <div id="msg" class="mut" style="margin-top:10px"></div>
 </div>
@@ -135,7 +135,8 @@ a{color:var(--mut)}
 <div class="stats" id="tstats" style="margin-top:12px"></div>
 <div class="tbl"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
 <button id="sync" class="g" hidden>Sync all devices (cloud)</button>
-<button id="csv">Download CSV (Present / Absent + live photos)</button>
+<button id="xl">Download Excel report (highlighted + live photos)</button>
+<button id="csv" class="g">Plain CSV</button>
 <button id="clr" class="r">Clear records on this device</button>
 </div>
 </main>
@@ -178,12 +179,11 @@ function draw(){
  $("mk").disabled=!c||!!done[c&&c.n]||!!stream;
 }
 setInterval(draw,15000);draw();
-function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$("vid").srcObject=null;$("cam").hidden=true;$("mk").hidden=false;draw()}
+function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$("vid").srcObject=null;$("cam").hidden=true;draw()}
 $("clearbtn").onclick=()=>{$("roll").value="";$("lerr").textContent="";$("roll").focus()};
 $("go").onclick=()=>{
  const r=$("roll").value.trim().toUpperCase().replace(/\s/g,"");
  if(!ROSTER[r]){$("lerr").textContent="ID number not found.";return}
- if(["24CA1000","24CA1001","24CA1002"].indexOf(r)>=0){$("lerr").textContent="Staff ID: please use Teacher login below.";return}
  const STAFF=/^24CA100\d$/,td=ist().date,other=STAFF.test(r)?null:load().find(x=>x.date===td&&x.roll!==r&&!STAFF.test(x.roll));
  if(other){$("lerr").textContent="This device already marked attendance for "+other.name+" today. One device = one student.";return}
  roll=r;$("login").hidden=true;$("mark").hidden=false;
@@ -191,13 +191,14 @@ $("go").onclick=()=>{
  $("pp").hidden=!PHOTOS[r];$("ini").hidden=!!PHOTOS[r];$("ini").textContent=ROSTER[r].replace(/^(MRS|MISS) /,"").split(" ").map(w=>w[0]).join("").slice(0,2);if(PHOTOS[r])$("pp").src=PHOTOS[r];
  const d=ist().date;done={};load().forEach(x=>{if(x.roll===r&&x.date===d)done[x.hour]=x.time||"✓"});
  draw();
+ if(cur()&&!done[cur().n])startCam();
 };
 $("resetbtn").onclick=()=>{
  stopCam();roll=null;done={};$("mark").hidden=true;$("login").hidden=false;
  $("roll").value="";$("lerr").textContent="";$("msg").textContent="";draw();
 };
-$("mk").onclick=async()=>{
- const m=$("msg");
+async function startCam(){
+ const m=$("msg");$("mk").hidden=false;
  if(!cur()){m.textContent="No class hour is open right now.";return}
  if(!window.isSecureContext){m.textContent="Camera needs a secure link. Open this page from an https:// website link (for example GitHub Pages), not from a downloaded or WhatsApp file.";return}
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){m.textContent="Camera is not supported here. Open this page over HTTPS in a browser that allows the camera.";return}
@@ -207,7 +208,8 @@ $("mk").onclick=async()=>{
   $("vid").srcObject=stream;$("cam").hidden=false;$("mk").hidden=true;
   m.textContent="Look at the camera and tap Capture.";
  }catch(e){stream=null;m.textContent=e&&e.name==="NotAllowedError"?"Camera is blocked. Allow camera for this site in browser settings, then try again.":"Cannot open the camera on this device."}
-};
+}
+$("mk").onclick=startCam;
 $("cancel").onclick=()=>{stopCam();$("msg").textContent=""};
 $("snap").onclick=()=>{
  const c=cur(),m=$("msg"),v=$("vid");
@@ -263,7 +265,52 @@ $("csv").onclick=()=>{
  recs().filter(r=>r.date===d).forEach(r=>{(by[r.roll]=by[r.roll]||{})[r.hour]=r});
  const rows=["ID no,Name,Date,Hour,Status,Time,Live photo (image data)"];
  STU().forEach(([id,nm])=>PERIODS.forEach(p=>{const r=(by[id]||{})[p.n];rows.push([id,nm,d,p.n,r?"Present":"Absent",r?r.time:"",r?r.photo:""].map(q).join(","))}));
- const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+rows.join("\n")],{type:"text/csv"}));a.download="bca-attendance-"+d+".csv";document.body.appendChild(a);a.click();a.remove();
+ saveFile("bca-attendance-"+d+".csv",new Blob(["\ufeff"+rows.join("\n")],{type:"text/csv"}));
+};
+async function saveFile(name,blob){
+ try{if(window.claude&&claude.use){const dl=await claude.use("downloads");if(dl){await dl.save({filename:name,data:blob});return}}}catch(e){}
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
+}
+$("xl").onclick=async()=>{
+ const b=$("xl"),old=b.textContent;
+ if(!window.ExcelJS){b.textContent="Excel tool not loaded. Check internet and retry";return}
+ b.textContent="Building report…";
+ try{
+ const d=$("tdate").value||ist().date,by={};
+ recs().filter(r=>r.date===d).forEach(r=>{(by[r.roll]=by[r.roll]||{})[r.hour]=r});
+ const st=STU(),np=PERIODS.length,last=String.fromCharCode(65+4+np); // columns: A S.No,B ID,C Name,D.. hours, then Hours,Status
+ let pr=0;st.forEach(x=>{if(by[x[0]])pr++});
+ const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet("Attendance",{views:[{state:"frozen",ySplit:5}],pageSetup:{orientation:"landscape",fitToPage:true,fitToWidth:1,fitToHeight:0}});
+ ws.columns=[{width:7},{width:14},{width:24}].concat(PERIODS.map(()=>({width:16})),[{width:11},{width:15}]);
+ const thin={style:"thin",color:{argb:"FF9CA3AF"}},bd={top:thin,left:thin,bottom:thin,right:thin};
+ const fill=c=>({type:"pattern",pattern:"solid",fgColor:{argb:"FF"+c}});
+ const ncol=3+np+2,L=String.fromCharCode(64+ncol);
+ ws.mergeCells("A1:"+L+"1");let c=ws.getCell("A1");c.value="BCA 3rd Year · Attendance Report";c.font={size:20,bold:true,color:{argb:"FFFFFFFF"}};c.fill=fill("4B2FC4");c.alignment={horizontal:"center",vertical:"middle"};ws.getRow(1).height=38;
+ ws.mergeCells("A2:"+L+"2");c=ws.getCell("A2");c.value="Date: "+d.split("-").reverse().join("-")+"   |   D.R.B.C.C. Hindu College, Pattabiram   |   Generated: "+stamp();c.font={size:11,bold:true,color:{argb:"FF3B1D8F"}};c.fill=fill("E9E3FF");c.alignment={horizontal:"center",vertical:"middle"};ws.getRow(2).height=24;
+ const q=Math.floor(ncol/3);
+ [[1,q,"TOTAL STUDENTS: "+st.length,"1D4ED8"],[q+1,2*q,"PRESENT: "+pr,"15803D"],[2*q+1,ncol,"ABSENT: "+(st.length-pr),"B91C1C"]].forEach(([x,y,t,col])=>{
+  ws.mergeCells(3,x,3,y);const k=ws.getCell(3,x);k.value=t;k.font={size:13,bold:true,color:{argb:"FFFFFFFF"}};k.fill=fill(col);k.alignment={horizontal:"center",vertical:"middle"}});
+ ws.getRow(3).height=28;ws.getRow(4).height=6;
+ const hd=["S.No","ID No","Student Name"].concat(PERIODS.map(p=>"Hour "+p.n+"\n"+fmt(p.s)+" - "+fmt(p.e)),["Hours Present","Status"]);
+ const hr=ws.getRow(5);hd.forEach((t,i)=>{const k=hr.getCell(i+1);k.value=t;k.font={bold:true,size:11,color:{argb:"FFFFFFFF"}};k.fill=fill("1F1A4D");k.alignment={horizontal:"center",vertical:"middle",wrapText:true};k.border=bd});hr.height=40;
+ st.forEach(([id,nm],i)=>{
+  const h=by[id]||{},n=Object.keys(h).length,rn=6+i,row=ws.getRow(rn);row.height=68;
+  const base=i%2?"F3F4F6":"FFFFFF";
+  [i+1,id,nm].forEach((v,j)=>{const k=row.getCell(j+1);k.value=v;k.fill=fill(base);k.font={bold:j==2,size:11};k.alignment={horizontal:j==2?"left":"center",vertical:"middle",indent:j==2?1:0};k.border=bd});
+  PERIODS.forEach((p,pi)=>{
+   const k=row.getCell(4+pi),r=h[p.n];k.border=bd;
+   if(r){k.value=r.time;k.fill=fill("C6F6D5");k.font={bold:true,size:10,color:{argb:"FF14532D"}};k.alignment={horizontal:"center",vertical:"bottom"};
+    try{const m=r.photo.split(",")[1],im=wb.addImage({base64:m,extension:"jpeg"});ws.addImage(im,{tl:{col:3+pi+0.14,row:rn-1+0.06},ext:{width:78,height:58}})}catch(e){}}
+   else{k.value="ABSENT";k.fill=fill("FECACA");k.font={bold:true,size:10,color:{argb:"FFB91C1C"}};k.alignment={horizontal:"center",vertical:"middle"}}
+  });
+  let k=row.getCell(4+np);k.value=n+" / "+np;k.fill=fill(n?"DCFCE7":"FEE2E2");k.font={bold:true,size:12};k.alignment={horizontal:"center",vertical:"middle"};k.border=bd;
+  k=row.getCell(5+np);k.value=n?"PRESENT":"ABSENT";k.fill=fill(n?"16A34A":"DC2626");k.font={bold:true,size:12,color:{argb:"FFFFFFFF"}};k.alignment={horizontal:"center",vertical:"middle"};k.border=bd;
+ });
+ const fr=6+st.length+1;ws.mergeCells("A"+fr+":"+L+fr);c=ws.getCell("A"+fr);c.value="Green = marked with live photo   |   Red = absent   |   Records are locked: one entry per student per hour";c.font={italic:true,size:10,color:{argb:"FF6B7280"}};c.alignment={horizontal:"center"};
+ const buf=await wb.xlsx.writeBuffer();
+ await saveFile("bca-attendance-"+d+".xlsx",new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+ b.textContent="Report ready ✓ (tap to download again)";
+ }catch(e){b.textContent="Could not build report. Try again";console.error(e)}
 };
 $("clr").onclick=()=>{if($("clr").dataset.s){save([]);showT();$("clr").textContent="Clear records on this device";delete $("clr").dataset.s}else{$("clr").dataset.s=1;$("clr").textContent="Tap again to confirm clear"}};
 document.querySelectorAll(".card").forEach(c=>{
